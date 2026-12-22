@@ -67,6 +67,7 @@ class PaymentService
 
         $urlAnnulation = URL::getInstance()->absoluteUrl('/axepta/cancel/'.$order->getId());
         $urlNotification = URL::getInstance()->absoluteUrl(path: '/axepta/notification');
+        $urlReturn = URL::getInstance()->absoluteUrl('/axepta/return');
 
         $paymentRequest = new AxeptaPayment($hmac);
         $paymentRequest->setCryptKey($cryptKey);
@@ -81,8 +82,8 @@ class PaymentService
         $paymentRequest->setAmount(self::amountInCents($order->getTotalAmount()));
         $paymentRequest->setCurrency($order->getCurrency()->getCode());
         $paymentRequest->setRefNr($order->getId());
-        $paymentRequest->setURLSuccess($urlNotification);
-        $paymentRequest->setURLFailure($urlNotification);
+        $paymentRequest->setURLSuccess($urlReturn);
+        $paymentRequest->setURLFailure($urlReturn);
         $paymentRequest->setURLNotify($urlNotification);
         $paymentRequest->setURLBack($urlAnnulation);
         $paymentRequest->setReponse('encrypt');
@@ -202,6 +203,13 @@ class PaymentService
             $log->addInfo("Failed to find order for transaction ID $transId. Aborting.");
 
             throw new TheliaProcessException(Translator::getInstance()->trans('Failed to find order for transaction ID %id', ['%id' => $transId], Axepta::DOMAIN_NAME));
+        }
+
+        // An answer the shop cannot authenticate changes nothing: anyone may call the notification URL.
+        if (!$paymentResponse->isValid()) {
+            $log->addError('Axepta answer with an invalid signature for order '.$order->getRef().', ignored.');
+
+            return 'invalid';
         }
 
         $event = new OrderEvent($order);

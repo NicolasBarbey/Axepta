@@ -60,35 +60,42 @@ class NotificationController extends BasePaymentModuleController
     }
 
     /**
-     * Called twice by Axepta: server to server (no customer session, the answer is ignored), then by the
-     * customer's browser, sent back to the success or failure page.
+     * Server to server call of the bank: it only reads the status code.
      */
     #[Route('/axepta/notification', name: 'axepta.notification_url')]
     public function notificationAction(Request $request, PaymentService $paymentService): Response
     {
         $this->getLog()->addInfo('Processing Axcepta notification');
 
-        $parameters = $request->request->all();
+        $paymentService->processNotification($this->answerOf($request), $this->getLog(), $order, $paymentResponse);
 
-        if (!isset($parameters[AxeptaPayment::DATA_FIELD])) {
-            $parameters = $request->query->all();
-        }
+        return new Response();
+    }
 
-        $action = $paymentService->processNotification($parameters, $this->getLog(), $order, $paymentResponse);
+    /**
+     * The customer's browser, sent back by the bank with the same signed answer, sometimes before the notification.
+     * The session cannot tell who comes back: the bank posts from its own site, so a SameSite=Lax cookie is left out,
+     * and a guest leaves the session as soon as the order exists. The page redirected to reads the session itself.
+     */
+    #[Route('/axepta/return', name: 'axepta.return_url')]
+    public function returnAction(Request $request, PaymentService $paymentService): void
+    {
+        $this->getLog()->addInfo('Customer is back from Axepta');
 
-        /** @var Session $session */
-        $session = $request->getSession();
-
-        if (null === $session->getCustomerUser()) {
-            return new Response();
-        }
+        $action = $paymentService->processNotification($this->answerOf($request), $this->getLog(), $order, $paymentResponse);
 
         if ('success' === $action) {
             $this->redirectToSuccessPage($order->getId());
         }
 
         $this->redirectToFailurePage($order->getId(), PaymentService::failureCause($paymentResponse));
+    }
 
-        return new Response();
+    /** @return array<string, mixed> */
+    private function answerOf(Request $request): array
+    {
+        $parameters = $request->request->all();
+
+        return isset($parameters[AxeptaPayment::DATA_FIELD]) ? $parameters : $request->query->all();
     }
 }

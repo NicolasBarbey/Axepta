@@ -72,6 +72,41 @@ final class AxeptaGatewayTest extends TestCase
         self::assertSame('17345678901234', $answer->getTransID());
     }
 
+    /**
+     * The bank fills the last Blowfish block with spaces, right after the MAC.
+     */
+    public function testAnAnswerPaddedWithSpacesByTheGatewayIsValid(): void
+    {
+        $answer = $this->answerFromTheGateway(status: 'AUTHORIZED', code: '00000000', hmacKey: self::HMAC_KEY, padding: '   ');
+
+        self::assertTrue($answer->isValid());
+        self::assertTrue($answer->isSuccessful());
+    }
+
+    public function testAnAnswerSignedWithAnotherKeyIsRejected(): void
+    {
+        $answer = $this->answerFromTheGateway(status: 'OK', code: '00000000', hmacKey: 'not-the-shop-key');
+
+        self::assertFalse($answer->isValid());
+    }
+
+    public function testAnUnencryptedAnswerWithoutTheShopSignatureIsRejected(): void
+    {
+        $answer = new AxeptaPayment(self::HMAC_KEY);
+        $answer->setCryptKey(self::CRYPT_KEY);
+        $answer->setResponse([
+            'PayID' => 'forged',
+            'TransID' => '17345678901234',
+            'mid' => self::MERCHANT_ID,
+            'Status' => 'OK',
+            'Code' => '00000000',
+            'MAC' => 'anything',
+        ]);
+
+        self::assertTrue($answer->isSuccessful());
+        self::assertFalse($answer->isValid());
+    }
+
     public function testARefusedPaymentIsNotSuccessful(): void
     {
         $answer = $this->answerFromTheGateway(status: 'FAILED', code: '0305', hmacKey: self::HMAC_KEY);
@@ -80,7 +115,7 @@ final class AxeptaGatewayTest extends TestCase
         self::assertFalse($answer->isSuccessful());
     }
 
-    private function answerFromTheGateway(string $status, string $code, string $hmacKey): AxeptaPayment
+    private function answerFromTheGateway(string $status, string $code, string $hmacKey, string $padding = ''): AxeptaPayment
     {
         $payId = 'a1b2c3d4e5f6';
         $transId = '17345678901234';
@@ -96,7 +131,7 @@ final class AxeptaGatewayTest extends TestCase
             'Code' => $code,
             'Description' => $status,
             'MAC' => $mac,
-        ]);
+        ]).$padding;
         $data = bin2hex($gateway->encrypt($gateway->expand($plain)));
 
         $answer = new AxeptaPayment(self::HMAC_KEY);

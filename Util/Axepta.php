@@ -443,8 +443,9 @@ class Axepta extends Blowfish
         } else {
             $parameters[self::DATA_FIELD] = $httpRequest[self::DATA_FIELD];
             $this->bf_set_key($this->cryptKey);
-            // expand() pads the plain text with NUL bytes up to the Blowfish block: they would end the last value.
-            $this->dataString = rtrim($this->decrypt(hex2bin($parameters[self::DATA_FIELD])), "\0");
+            // The last Blowfish block is padded, with NUL bytes by expand() and with spaces by the bank: the padding
+            // would end the last value, the MAC, and fail its check.
+            $this->dataString = rtrim($this->decrypt(hex2bin($parameters[self::DATA_FIELD])), "\0 ");
             $parameters['Debug'] = $this->dataString;
             $dataParams = explode('&', $this->dataString);
             foreach ($dataParams as $dataParamString) {
@@ -473,9 +474,19 @@ class Axepta extends Blowfish
         return $parameters[self::SHASIGN_FIELD];
     }
 
+    /**
+     * The received MAC is read before shaCompose(), which overwrites parameters['MAC'] with the computed one: compared
+     * afterwards, any answer, signed or not, was valid.
+     */
     public function isValid(): bool
     {
-        return $this->shaCompose($this->RHMACFields) == $this->parameters[self::SHASIGN_FIELD];
+        $receivedMac = (string) ($this->parameters[self::SHASIGN_FIELD] ?? '');
+
+        if ('' === $receivedMac) {
+            return false;
+        }
+
+        return hash_equals($this->shaCompose($this->RHMACFields), strtolower($receivedMac));
     }
 
     /**
