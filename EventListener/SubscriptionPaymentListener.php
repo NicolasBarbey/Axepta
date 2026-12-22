@@ -73,7 +73,8 @@ class SubscriptionPaymentListener implements EventSubscriberInterface
                 $resultArray,
                 Tlog::getInstance(),
                 $order,
-                $paymentResponse
+                $paymentResponse,
+                (string) $paymentRequest->getTransID()
             );
 
             $event->setSuccess('success' === $action);

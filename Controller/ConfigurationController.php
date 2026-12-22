@@ -31,6 +31,10 @@ class ConfigurationController extends BaseAdminController
             $form = $this->validateForm($configurationForm, 'POST');
 
             foreach ($form->getData() as $name => $value) {
+                if (\in_array($name, [Axepta::HMAC, Axepta::CRYPT_KEY], true) && '' === (string) $value) {
+                    continue;
+                }
+
                 if (\is_array($value)) {
                     $value = implode(';', $value);
                 }

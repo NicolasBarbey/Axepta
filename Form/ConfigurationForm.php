@@ -8,6 +8,7 @@ use Axepta\Axepta;
 use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\NumberType;
+use Symfony\Component\Form\Extension\Core\Type\PasswordType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Validator\Constraints\GreaterThanOrEqual;
@@ -44,26 +45,8 @@ class ConfigurationForm extends BaseForm
                     'data' => Axepta::getConfigValue(Axepta::MERCHANT_ID, 'BNP_DEMO_AXEPTA'),
                 ]
             )
-            ->add(
-                Axepta::HMAC,
-                TextType::class,
-                [
-                    'constraints' => [new NotBlank()],
-                    'required' => true,
-                    'label' => $this->trans('HMAC key'),
-                    'data' => Axepta::getConfigValue(Axepta::HMAC, '4n!BmF3_?9oJ2Q*z(iD7q6[RSb5)a]A8'),
-                ]
-            )
-            ->add(
-                Axepta::CRYPT_KEY,
-                TextType::class,
-                [
-                    'constraints' => [new NotBlank()],
-                    'required' => true,
-                    'label' => $this->trans('Blowfish encryption key'),
-                    'data' => Axepta::getConfigValue(Axepta::CRYPT_KEY, 'Tc5*2D_xs7B[6E?w'),
-                ]
-            )
+            ->add(Axepta::HMAC, PasswordType::class, $this->secretOptions(Axepta::HMAC, 'HMAC key'))
+            ->add(Axepta::CRYPT_KEY, PasswordType::class, $this->secretOptions(Axepta::CRYPT_KEY, 'Blowfish encryption key'))
             ->add(
                 Axepta::ALLOWED_IP_LIST,
                 TextareaType::class,
@@ -169,6 +152,21 @@ class ConfigurationForm extends BaseForm
             )
 
         ;
+    }
+
+    /** @return array<string, mixed> */
+    private function secretOptions(string $name, string $label): array
+    {
+        $stored = '' !== (string) Axepta::getConfigValue($name, '');
+
+        return [
+            'constraints' => $stored ? [] : [new NotBlank()],
+            'required' => !$stored,
+            'label' => $this->trans($label),
+            'label_attr' => [
+                'help' => $stored ? $this->trans('Leave empty to keep the stored key') : null,
+            ],
+        ];
     }
 
     public static function getName(): string

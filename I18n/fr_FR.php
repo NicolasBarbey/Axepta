@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 return [
-    'Allowed IPs in test mode' => 'Adresse IP autorisé en mode de test ',
+    'Allowed IPs in test mode' => 'Adresses IP autorisées en mode test',
     'Blowfish encryption key' => 'Clé de cryptage Blowfish',
     'HMAC key' => 'Clé HMAC',
     'If checked, Axcepta request content will be logged in Thelia log file. Warning, this data may contain confidential information' => 'Si cette case est cochée, le contenu des notifications reçues d\'Axcepta sera loggé dans le fichier de log de Thelia. Attention, ces données peuvent contenir des infos confidentielles.',
@@ -20,6 +20,10 @@ return [
     'Unique payment' => 'Paiement unique',
     'Fixed amount subscription' => 'Abonnement à montant fixe',
     'Variable amount subscription' => 'Abonnement à montant variable',
+    'Failed to find order for transaction ID %id' => 'Commande introuvable pour la transaction %id',
+    'Axepta confirmed a payment (transaction %id) that was not applied to this order. Check it with the bank.' => 'Axepta a confirmé un paiement (transaction %id) qui n\'a pas été appliqué à cette commande. Vérifiez-le auprès de la banque.',
     'Configuration saved' => 'Configuration enregistrée',
+    'Leave empty to keep the stored key' => 'Laisser vide pour garder la clé enregistrée',
+    'Your payment could not be confirmed. Please contact us before paying again.' => 'Votre paiement n\'a pas pu être confirmé. Contactez-nous avant de payer à nouveau.',
     'Axepta configuration' => 'Configuration d\'Axepta',
 ];

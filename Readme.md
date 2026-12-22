@@ -1,10 +1,5 @@
 # Axepta
 
-> **Thelia 3 (3.0.0)**: Twig screen for the back office (`module.configuration` hook), `#[Route]` attributes instead of
-> `routing.xml`, the front `order-payment-gateway.javascript` hook removed (Flexy submits the gateway form itself), the
-> amount sent to Axepta rounded instead of truncated, the bank answer signature checked, the customer sent back to
-> `/axepta/return` and the bank notification kept on `/axepta/notification`.
-
 This module adds the Axepta payment solution from BNP Paribas to your Thelia shop.
 
 This module supports two payment features :
@@ -17,6 +12,10 @@ This module supports two payment features :
 You have to select the operating mode you want to use in the module configuration.
 The module does not support both operating modes at the same time
 
+## Requirements
+
+Thelia 3.4.0 or later. Version 2.1.x is the line for Thelia 2.
+
 ## Installation
 
 Add it in your main thelia composer.json file
@@ -24,6 +23,12 @@ Add it in your main thelia composer.json file
 ```
 composer require thelia/axepta-module
 ```
+
+## Upgrade from 2.1.4
+
+Update the package to 3.0.0: the module keeps its configuration and its data, and needs no reactivation.
+
+The back office no longer shows the HMAC and Blowfish keys: leave the fields empty to keep them.
 
 ## Usage
 * Contact Axepta to create an account, or get test environment parameters (see below).

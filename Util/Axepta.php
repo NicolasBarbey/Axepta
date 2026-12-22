@@ -177,6 +177,12 @@ class Axepta extends Blowfish
     /** @param list<string> $parameters */
     public function shaCompose(array $parameters): string
     {
+        return $this->parameters['MAC'] = $this->sign($parameters);
+    }
+
+    /** @param list<string> $parameters */
+    private function sign(array $parameters): string
+    {
         // compose SHA string
         $shaString = '';
         foreach ($parameters as $key) {
@@ -186,9 +192,7 @@ class Axepta extends Blowfish
             }
             $shaString .= (array_search($key, $parameters) != (\count($parameters) - 1)) ? '*' : '';
         }
-        $this->parameters['MAC'] = hash_hmac('sha256', $shaString, $this->secretKey);
-
-        return $this->parameters['MAC'];
+        return hash_hmac('sha256', $shaString, $this->secretKey);
     }
 
     public function getShaSign(): string
@@ -406,6 +410,11 @@ class Axepta extends Blowfish
     /** @var string */
     public const DATA_FIELD = 'Data';
 
+    private const ANSWER_FIELDS = [
+        'Data', 'MAC', 'PayID', 'TransID', 'MerchantID', 'Status', 'Code', 'Description', 'Amount', 'Currency',
+        'PCNr', 'CCExpiry', 'CCBrand', 'CardHolder', 'schemeReferenceID', 'card',
+    ];
+
     /** @param array<string, mixed> $httpRequest */
     public function setResponse(array $httpRequest): void
     {
@@ -431,31 +440,59 @@ class Axepta extends Blowfish
      */
     private function filterRequestParameters(array $httpRequest): array
     {
-        // filter request for Sips parameters
         $parameters = $this->parameters;
-        if (!\array_key_exists(self::DATA_FIELD, $httpRequest) || '' == $httpRequest[self::DATA_FIELD]) {
-            // throw new InvalidArgumentException('Data parameter not present in parameters.');
-            $parameters['Debug'] = implode('&', $httpRequest);
-            foreach ($httpRequest as $key => $value) {
-                $key = ('mid' == $key) ? 'MerchantID' : $key;
-                $parameters[$key] = $value;
-            }
-        } else {
-            $parameters[self::DATA_FIELD] = $httpRequest[self::DATA_FIELD];
-            $this->bf_set_key($this->cryptKey);
-            // The last Blowfish block is padded, with NUL bytes by expand() and with spaces by the bank: the padding
-            // would end the last value, the MAC, and fail its check.
-            $this->dataString = rtrim($this->decrypt(hex2bin($parameters[self::DATA_FIELD])), "\0 ");
-            $parameters['Debug'] = $this->dataString;
-            $dataParams = explode('&', $this->dataString);
-            foreach ($dataParams as $dataParamString) {
-                $dataKeyValue = explode('=', $dataParamString, 2);
-                $key = ('mid' == $dataKeyValue[0]) ? 'MerchantID' : $dataKeyValue[0];
-                $parameters[$key] = $dataKeyValue[1];
-            }
+        $request = $this->withKnownNames(array_filter($httpRequest, \is_scalar(...)));
+
+        if ('' === (string) ($request[self::DATA_FIELD] ?? '')) {
+            $parameters['Debug'] = implode('&', $request);
+
+            return array_merge($parameters, $request);
         }
 
-        return $parameters;
+        $data = (string) $request[self::DATA_FIELD];
+
+        if (!ctype_xdigit($data) || 0 !== \strlen($data) % 16) {
+            throw new \InvalidArgumentException('The Data parameter is not an encrypted answer.');
+        }
+
+        $parameters[self::DATA_FIELD] = $data;
+        $this->bf_set_key($this->cryptKey);
+        // The last Blowfish block is padded, with NUL bytes by expand() and with spaces by the bank: the padding
+        // would end the last value, the MAC, and fail its check.
+        $this->dataString = rtrim($this->decrypt(hex2bin($data)), "\0 ");
+        $parameters['Debug'] = $this->dataString;
+        $answer = [];
+
+        foreach (explode('&', $this->dataString) as $pair) {
+            [$name, $value] = explode('=', $pair, 2) + [1 => ''];
+            $answer[$name] = $value;
+        }
+
+        return array_merge($parameters, $this->withKnownNames($answer));
+    }
+
+    /**
+     * The bank asks not to rely on the case of the field names.
+     *
+     * @param array<array-key, mixed> $fields
+     *
+     * @return array<string, mixed>
+     */
+    private function withKnownNames(array $fields): array
+    {
+        $names = ['mid' => 'MerchantID'];
+
+        foreach (self::ANSWER_FIELDS as $field) {
+            $names[strtolower($field)] = $field;
+        }
+
+        $known = [];
+
+        foreach ($fields as $name => $value) {
+            $known[$names[strtolower((string) $name)] ?? (string) $name] = $value;
+        }
+
+        return $known;
     }
 
     public function getSeal(): ?string
@@ -474,19 +511,15 @@ class Axepta extends Blowfish
         return $parameters[self::SHASIGN_FIELD];
     }
 
-    /**
-     * The received MAC is read before shaCompose(), which overwrites parameters['MAC'] with the computed one: compared
-     * afterwards, any answer, signed or not, was valid.
-     */
+    public function isSigned(): bool
+    {
+        return '' !== (string) ($this->parameters[self::SHASIGN_FIELD] ?? '');
+    }
+
     public function isValid(): bool
     {
-        $receivedMac = (string) ($this->parameters[self::SHASIGN_FIELD] ?? '');
-
-        if ('' === $receivedMac) {
-            return false;
-        }
-
-        return hash_equals($this->shaCompose($this->RHMACFields), strtolower($receivedMac));
+        return $this->isSigned()
+            && hash_equals($this->sign($this->RHMACFields), strtolower((string) $this->parameters[self::SHASIGN_FIELD]));
     }
 
     /**
@@ -523,7 +556,12 @@ class Axepta extends Blowfish
 
     public function isSuccessful(): bool
     {
-        return \in_array($this->getParam('Status'), ['OK', 'AUTHORIZED']);
+        return \in_array($this->parameters['Status'] ?? null, ['OK', 'AUTHORIZED'], true);
+    }
+
+    public function isFailed(): bool
+    {
+        return 'FAILED' === ($this->parameters['Status'] ?? null);
     }
 
     public function getDataString(): ?string

@@ -35,6 +35,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Thelia\Core\Event\Order\OrderEvent;
 use Thelia\Core\Event\TheliaEvents;
+use Thelia\Model\OrderStatusQuery;
 
 /**
  * Axepta payment module.
@@ -67,7 +68,9 @@ class SendConfirmationEmail implements EventSubscriberInterface
     {
         $order = $event->getOrder();
 
-        if ($order->isPaid() && $order->getPaymentModuleId() === (int) Axepta::getModuleId()) {
+        $previous = OrderStatusQuery::create()->findPk((int) $event->getPreviousStatusId());
+
+        if ($order->isPaid() && !$previous?->isPaid(false) && $order->getPaymentModuleId() === (int) Axepta::getModuleId()) {
             $dispatcher->dispatch($event, TheliaEvents::ORDER_SEND_CONFIRMATION_EMAIL);
         }
     }
@@ -75,7 +78,7 @@ class SendConfirmationEmail implements EventSubscriberInterface
     public static function getSubscribedEvents(): array
     {
         return [
-            TheliaEvents::ORDER_UPDATE_STATUS => ['updateStatus', 128],
+            TheliaEvents::ORDER_UPDATE_STATUS => ['updateStatus', 64],
             TheliaEvents::ORDER_SEND_CONFIRMATION_EMAIL => ['sendConfirmationEmail', 129],
         ];
     }

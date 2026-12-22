@@ -1,4 +1,4 @@
-CREATE TABLE `axcepta_scheme`
+CREATE TABLE IF NOT EXISTS `axcepta_scheme`
 (
     `id` INTEGER NOT NULL AUTO_INCREMENT,
     `order_id` INTEGER,

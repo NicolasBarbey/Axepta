@@ -132,7 +132,7 @@ class Blowfish
 
     public function int2asc(int $int): string
     {
-        return chr($int >> 24).chr(($int >> 16) & 0xFF).
+        return chr(($int >> 24) & 0xFF).chr(($int >> 16) & 0xFF).
             chr(($int >> 8) & 0xFF).chr($int & 0xFF);
     }
 
