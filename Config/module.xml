@@ -13,7 +13,7 @@
         <language>en_US</language>
         <language>fr_FR</language>
     </languages>
-    <version>2.1.4</version>
+    <version>3.0.0</version>
     <authors>
         <author>
             <name>Nicolas Barbey</name>
@@ -27,7 +27,7 @@
         </author>
     </authors>
     <type>classic</type>
-    <thelia>2.4.0</thelia>
+    <thelia>3.4.0</thelia>
     <stability>other</stability>
     <mandatory>0</mandatory>
     <hidden>0</hidden>

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /*
  * This file is part of the Thelia package.
  * http://www.thelia.net
@@ -27,12 +29,13 @@ use Axepta\Axepta;
 use Axepta\Model\AxceptaScheme;
 use Axepta\Model\AxceptaSchemeQuery;
 use Axepta\Util\Axepta as AxeptaPayment;
-use Cocur\Slugify\Slugify;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\String\Slugger\AsciiSlugger;
 use Thelia\Core\Event\Order\OrderEvent;
 use Thelia\Core\Event\TheliaEvents;
 use Thelia\Core\HttpFoundation\Request;
+use Thelia\Core\HttpFoundation\Session\Session;
 use Thelia\Core\Translation\Translator;
 use Thelia\Exception\TheliaProcessException;
 use Thelia\Log\Tlog;
@@ -52,7 +55,10 @@ class PaymentService
      * @throws \JsonException
      * @throws \Propel\Runtime\Exception\PropelException
      */
-    public function createPaymentData(Order $order, AxceptaScheme $schemeData = null): array
+    /**
+     * @return array{0: AxeptaPayment, 1: array<string, mixed>}
+     */
+    public function createPaymentData(Order $order, ?AxceptaScheme $schemeData = null): array
     {
         $hmac = Axepta::getConfigValue(Axepta::HMAC, null);
         $merchantId = Axepta::getConfigValue(Axepta::MERCHANT_ID, null);
@@ -71,7 +77,8 @@ class PaymentService
         $paymentRequest->setUrl(AxeptaPayment::PAYSSL);
         $paymentRequest->setMerchantID($merchantId);
         $paymentRequest->setTransID($transId);
-        $paymentRequest->setAmount((int) ($order->getTotalAmount() * 100));
+        // Rounded, not truncated: 19.99 * 100 is 1998.9999… in floating point, and (int) would charge 1998 cents.
+        $paymentRequest->setAmount(self::amountInCents($order->getTotalAmount()));
         $paymentRequest->setCurrency($order->getCurrency()->getCode());
         $paymentRequest->setRefNr($order->getId());
         $paymentRequest->setURLSuccess($urlNotification);
@@ -79,8 +86,10 @@ class PaymentService
         $paymentRequest->setURLNotify($urlNotification);
         $paymentRequest->setURLBack($urlAnnulation);
         $paymentRequest->setReponse('encrypt');
-        $paymentRequest->setLanguage($this->requestStack->getCurrentRequest()?->getSession()->getLang()->getLocale());
-        $paymentRequest->setUserData($this->removeAccentsAndSpecialChars($order->getCustomer()->getFirstname() . ' ' . $order->getCustomer()->getLastname()));
+        /** @var Session|null $session */
+        $session = $this->requestStack->getCurrentRequest()?->getSession();
+        $paymentRequest->setLanguage($session?->getLang()->getLocale());
+        $paymentRequest->setUserData($this->removeAccentsAndSpecialChars($order->getCustomer()->getFirstname().' '.$order->getCustomer()->getLastname()));
 
         // Customer info mail or mobile phone or landphone required
         $btc = [
@@ -102,7 +111,7 @@ class PaymentService
         // Recurring payment request
         $feature = Axepta::getConfigValue(Axepta::PAYMENT_FEATURE, Axepta::PAYMENT_FEATURE_UNIQUE);
 
-        if ($feature !== Axepta::PAYMENT_FEATURE_UNIQUE) {
+        if (Axepta::PAYMENT_FEATURE_UNIQUE !== $feature) {
             $cof = $schemeData ?
                 [
                     'type' => [
@@ -138,7 +147,7 @@ class PaymentService
         // In the encrypted data request, use the default parameter OrderDesc with the value "Test:0000".
         // This will give you a correspondingly successful authorization after successful authentication.
         $paymentRequest->setOrderDesc(
-            $mode === 'TEST' ?
+            'TEST' === $mode ?
                 'Test:0000' :
                 $this->removeAccentsAndSpecialChars($order->getCustomer()->getFirstname().' '.$order->getCustomer()->getLastname())
         );
@@ -162,6 +171,14 @@ class PaymentService
         return [$paymentRequest, $transmit];
     }
 
+    /**
+     * @param array<string, mixed> $parameters
+     * @param mixed                $order           out: the order found for the transaction
+     * @param mixed                $paymentResponse out: the answer read from the parameters
+     *
+     * @param-out Order|null         $order
+     * @param-out AxeptaPayment|null $paymentResponse
+     */
     public function processNotification(array $parameters, Tlog $log, &$order, &$paymentResponse): string
     {
         $paymentResponse = new AxeptaPayment(Axepta::getConfigValue(Axepta::HMAC));
@@ -169,8 +186,8 @@ class PaymentService
 
         $paymentResponse->setResponse($parameters);
 
-        if ((bool) Axepta::getConfigValue(Axepta::LOG_AXCEPTA_RESPONSE, false)) {
-            $log->addError('Notification parameters: '.print_r($paymentResponse->parameters, 1));
+        if ((bool) Axepta::getConfigValue(Axepta::LOG_AXCEPTA_RESPONSE, '')) {
+            $log->addError('Notification parameters: '.print_r($paymentResponse->parameters, true));
         }
 
         $transId = '<undefined>';
@@ -184,14 +201,12 @@ class PaymentService
         } catch (\Exception $ex) {
             $log->addInfo("Failed to find order for transaction ID $transId. Aborting.");
 
-            throw new TheliaProcessException(
-                Translator::getInstance()->trans('Failed to find order for transaction ID %id', ['%id' => $transId], Axepta::DOMAIN_NAME)
-            );
+            throw new TheliaProcessException(Translator::getInstance()->trans('Failed to find order for transaction ID %id', ['%id' => $transId], Axepta::DOMAIN_NAME));
         }
 
         $event = new OrderEvent($order);
 
-        if ($paymentResponse->isValid() && $paymentResponse->isSuccessful()) {
+        if ($paymentResponse->isSuccessful()) {
             if (!$order->isPaid()) {
                 $log->addInfo('Payment of order '.$order->getRef()." is successful, setting order status to 'paid'");
                 $event->setStatus(OrderStatusQuery::getPaidStatus()?->getId());
@@ -199,8 +214,7 @@ class PaymentService
 
                 // Store recurring payment data for subscriptions
                 if (isset($paymentResponse->parameters['schemeReferenceID'], $paymentResponse->parameters['card'])
-                    &&
-                    Axepta::isSubscriptionMode()
+                    && Axepta::isSubscriptionMode()
                 ) {
                     $schemeId = $paymentResponse->parameters['schemeReferenceID'];
 
@@ -231,13 +245,23 @@ class PaymentService
         $event->setStatus(OrderStatusQuery::getCancelledStatus()?->getId());
         $this->dispatcher->dispatch($event, TheliaEvents::ORDER_UPDATE_STATUS);
 
-        $log->addInfo('Failure cause:'.$paymentResponse->getDescription().' ('.$paymentResponse->getCode());
+        $log->addInfo('Failure cause: '.self::failureCause($paymentResponse));
 
         return 'failure';
     }
 
-    function removeAccentsAndSpecialChars(string $string): string
+    public static function failureCause(AxeptaPayment $paymentResponse): string
     {
-        return (new Slugify())->slugify($string, ' ');
+        return ($paymentResponse->parameters['Description'] ?? '').' ('.($paymentResponse->parameters['Code'] ?? '').')';
+    }
+
+    public static function amountInCents(float $amount): int
+    {
+        return (int) round($amount * 100);
+    }
+
+    public function removeAccentsAndSpecialChars(string $string): string
+    {
+        return (new AsciiSlugger())->slug($string, ' ')->lower()->toString();
     }
 }

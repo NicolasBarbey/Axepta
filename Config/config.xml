@@ -3,20 +3,5 @@
 <config xmlns="http://thelia.net/schema/dic/config"
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://thelia.net/schema/dic/config http://thelia.net/schema/dic/config/thelia-1.0.xsd">
-
-    <services>
-      <service id="axepta_payment_service" alias="Axepta\Service\PaymentService" public="true">
-        <argument type="service" id="request_stack"/>
-        <argument type="service" id="event_dispatcher"/>
-      </service>
-    </services>
-
-    <hooks>
-        <hook id="axepta.configuration.hook" class="Axepta\Hook\HookManager">
-            <tag name="hook.event_listener" event="module.configuration" type="back" method="onModuleConfigure" />
-        </hook>
-        <hook id="axepta.orderpaymentgateway.hook" class="Axepta\Hook\HookManager">
-            <tag name="hook.event_listener" event="order-payment-gateway.javascript" type="front" method="onOrderPaymentGatewayJavascript" />
-        </hook>
-    </hooks>
+    <!-- Services, hooks and forms are registered by Axepta::configureServices(). -->
 </config>

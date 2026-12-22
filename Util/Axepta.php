@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /*
  * This file is part of the Thelia package.
  * http://www.thelia.net
@@ -12,6 +14,25 @@
 
 namespace Axepta\Util;
 
+/**
+ * @phpstan-consistent-constructor
+ *
+ * @method void  setMsgVer(mixed $value)
+ * @method void  setMerchantID(mixed $value)
+ * @method void  setCurrency(mixed $value)
+ * @method void  setRefNr(mixed $value)
+ * @method void  setURLBack(mixed $value)
+ * @method void  setLanguage(mixed $value)
+ * @method void  setUserData(mixed $value)
+ * @method void  setBillToCustomer(mixed $value)
+ * @method void  setCredentialOnFile(mixed $value)
+ * @method void  setSchemeReferenceID(mixed $value)
+ * @method void  setCard(mixed $value)
+ * @method void  setOrderDesc(mixed $value)
+ * @method mixed getLen()
+ * @method mixed getMerchantID()
+ * @method mixed getTransID()
+ */
 class Axepta extends Blowfish
 {
     public const PAYSSL = 'https://paymentpage.axepta.bnpparibas/payssl.aspx';
@@ -23,16 +44,18 @@ class Axepta extends Blowfish
 
     public const INSTALMENT = 'INSTALMENT';
 
-    private $secretKey;
+    private mixed $secretKey = null;
 
-    private $cryptKey;
+    private mixed $cryptKey = null;
 
-    private $pspURL = self::PAYSSL;
+    private string $pspURL = self::PAYSSL;
 
-    public $parameters = [];
+    /** @var array<string, mixed> */
+    public array $parameters = [];
 
     /** Axepta fields **/
-    private $pspFields = [
+    /** @var list<string> */
+    private array $pspFields = [
         'MsgVer',
         'Debug',
         'PayID',
@@ -96,57 +119,63 @@ class Axepta extends Blowfish
         'CustomField8', 'CustomField9', 'CustomField10', 'CustomField11', 'CustomField12', 'CustomField13', 'CustomField14',
         'MsgVer',
         'credentialOnFile', 'threeDSPolicy', 'schemeReferenceID', 'Card',
-        'billToCustomer'
+        'billToCustomer',
     ];
     /** Axepta request hmac fields **/
-    private $QHMACFields = [
+    /** @var list<string> */
+    private array $QHMACFields = [
         'PayID', 'TransID', 'MerchantID', 'Amount', 'Currency',
     ];
     /** Axepta response hmac fields **/
-    private $RHMACFields = [
+    /** @var list<string> */
+    private array $RHMACFields = [
         'PayID', 'TransID', 'MerchantID', 'Status', 'Code',
     ];
 
     /** Axepta blowfish crypt fields **/
-    private $BfishFields = [
+    /** @var list<string> */
+    private array $BfishFields = [
         'PayID', 'TransID', 'Amount', 'Currency', 'MAC',
         'RefNr', 'Amount3D', 'URLSuccess', 'URLFailure', 'URLNotify', 'Response', 'UserData', 'Capture', 'OrderDesc', 'ReqID',
         'Plain', 'Custom', 'expirationTime', 'AccVerify', 'RTF', 'ChDesc',
         'MID', 'XID', 'Status', 'Description', 'Code', 'PCNr', 'CCNr', 'CCCVC', 'CCBrand', 'CCExpiry', 'TermURL', 'UserAgent',
         'HTTPAccept', 'AboID', 'ACSXID', 'MaskedPan', 'CAVV', 'ECI', 'DDD', 'Type', 'Plain', 'Custom', 'MsgVer',
-        'credentialOnFile', 'threeDSPolicy', 'schemeReferenceID', 'Card'
+        'credentialOnFile', 'threeDSPolicy', 'schemeReferenceID', 'Card',
         // 'CustomField1','CustomField2','CustomField3','CustomField4','CustomField5','CustomField6','CustomField7',
         // 'CustomField8','CustomField9','CustomField10','CustomField11','CustomField12','CustomField13','CustomField14'
     ];
 
     /** Axepta request required fields **/
-    private $requiredFields = [
+    /** @var list<string> */
+    private array $requiredFields = [
         // 'MerchantID', 'TransID', 'Amount', 'Currency','URLSuccess','URLFailure','URLNotify','OrderDesc'
         'MerchantID', 'TransID', 'Amount', 'Currency', 'OrderDesc',
     ];
 
-    public $allowedlanguages = [
+    /** @var list<string> */
+    public array $allowedlanguages = [
         'nl', 'fr', 'de', 'it', 'es', 'cy', 'en',
     ];
 
-    public function __construct($secret)
+    public function __construct(mixed $secret)
     {
         $this->secretKey = $secret;				// HMAC key
     }
 
-    public function setCryptKey($secret): void
+    public function setCryptKey(mixed $secret): void
     {
         $this->cryptKey = $secret;				// blowfish crypt key
     }
 
     /** hack to retrieve response field **/
-    public function setReponse($encrypt = 'encrypt'): void
+    public function setReponse(mixed $encrypt = 'encrypt'): void
     {
         $this->parameters['Response'] = $encrypt;
     }
 
     /** HMAC compute and store in MAC field**/
-    public function shaCompose(array $parameters)
+    /** @param list<string> $parameters */
+    public function shaCompose(array $parameters): string
     {
         // compose SHA string
         $shaString = '';
@@ -162,15 +191,15 @@ class Axepta extends Blowfish
         return $this->parameters['MAC'];
     }
 
-    /** @return string */
-    public function getShaSign()
+    public function getShaSign(): string
     {
         $this->validate();
 
         return $this->shaCompose($this->QHMACFields);
     }
 
-    public function BfishCompose(array $parameters)
+    /** @param list<string> $parameters */
+    public function BfishCompose(array $parameters): string
     {
         // compose Blowfish hex string
         $blowfishString = '';
@@ -194,45 +223,43 @@ class Axepta extends Blowfish
         return $this->parameters[self::DATA_FIELD];
     }
 
-    /** @return string */
-    public function getBfishCrypt()
+    public function getBfishCrypt(): string
     {
         $this->validate();
 
         return $this->BFishCompose($this->BfishFields);
     }
 
-    /** @return string */
-    public function getUrl()
+    public function getUrl(): string
     {
         return $this->pspURL;
     }
 
-    public function setUrl($pspUrl): void
+    public function setUrl(mixed $pspUrl): void
     {
         $this->validateUri($pspUrl);
         $this->pspURL = $pspUrl;
     }
 
-    public function setURLSuccess($url): void
+    public function setURLSuccess(mixed $url): void
     {
         $this->validateUri($url);
         $this->parameters['URLSuccess'] = $url;
     }
 
-    public function setURLFailure($url): void
+    public function setURLFailure(mixed $url): void
     {
         $this->validateUri($url);
         $this->parameters['URLFailure'] = $url;
     }
 
-    public function setURLNotify($url): void
+    public function setURLNotify(mixed $url): void
     {
         $this->validateUri($url);
         $this->parameters['URLNotify'] = $url;
     }
 
-    public function setTransID($transactionReference): void
+    public function setTransID(mixed $transactionReference): void
     {
         if (preg_match('/[^a-zA-Z0-9_-]/', $transactionReference)) {
             throw new \InvalidArgumentException('TransactionReference cannot contain special characters');
@@ -243,7 +270,7 @@ class Axepta extends Blowfish
     /**
      * Set amount in cents, eg EUR 12.34 is written as 1234.
      */
-    public function setAmount($amount): void
+    public function setAmount(mixed $amount): void
     {
         if (!\is_int($amount)) {
             throw new \InvalidArgumentException('Integer expected. Amount is always in cents');
@@ -254,7 +281,7 @@ class Axepta extends Blowfish
         $this->parameters['Amount'] = $amount;
     }
 
-    public function setCaptureDay($number): void
+    public function setCaptureDay(mixed $number): void
     {
         if (\strlen($number) > 2) {
             throw new \InvalidArgumentException('captureDay is too long');
@@ -264,7 +291,7 @@ class Axepta extends Blowfish
 
     // Methodes liees a la lutte contre la fraude
 
-    public function setFraudDataBypass3DS($value): void
+    public function setFraudDataBypass3DS(mixed $value): void
     {
         if (\strlen($value) > 128) {
             throw new \InvalidArgumentException('fraudData.bypass3DS is too long');
@@ -274,7 +301,7 @@ class Axepta extends Blowfish
 
     // Methodes liees au paiement one-click
 
-    public function setMerchantWalletId($wallet): void
+    public function setMerchantWalletId(mixed $wallet): void
     {
         if (\strlen($wallet) > 21) {
             throw new \InvalidArgumentException('merchantWalletId is too long');
@@ -282,30 +309,33 @@ class Axepta extends Blowfish
         $this->parameters['merchantWalletId'] = $wallet;
     }
 
-    public function setPaymentPattern($paymentPattern): void
+    public function setPaymentPattern(mixed $paymentPattern): void
     {
         $this->parameters['paymentPattern'] = $paymentPattern;
     }
 
-    public function __call($method, $args)
+    /**
+     * @param list<mixed> $args
+     */
+    public function __call(string $method, array $args): mixed
     {
-        if (substr($method, 0, 3) === 'set') {
+        if ('set' === substr($method, 0, 3)) {
             // $field = lcfirst(substr($method, 3));
             $field = substr($method, 3);
             if (\in_array($field, $this->pspFields)) {
                 $this->parameters[$field] = $args[0];
 
-                return;
+                return null;
             }
 
             $field = lcfirst($field);
             if (\in_array($field, $this->pspFields)) {
                 $this->parameters[$field] = $args[0];
 
-                return;
+                return null;
             }
         }
-        if (substr($method, 0, 3) === 'get') {
+        if ('get' === substr($method, 0, 3)) {
             $field = substr($method, 3);
             if (\array_key_exists($field, $this->parameters)) {
                 return $this->parameters[$field];
@@ -320,12 +350,13 @@ class Axepta extends Blowfish
         throw new \BadMethodCallException("Unknown method $method");
     }
 
-    public function toArray()
+    /** @return array<string, mixed> */
+    public function toArray(): array
     {
         return $this->parameters;
     }
 
-    public function toParameterString()
+    public function toParameterString(): string
     {
         $parameterString = '';
         foreach ($this->parameters as $key => $value) {
@@ -336,7 +367,8 @@ class Axepta extends Blowfish
         return $parameterString;
     }
 
-    public static function createFromArray($shaComposer, array $parameters)
+    /** @param array<string, mixed> $parameters */
+    public static function createFromArray(mixed $shaComposer, array $parameters): static
     {
         $instance = new static($shaComposer);
         foreach ($parameters as $key => $value) {
@@ -355,7 +387,7 @@ class Axepta extends Blowfish
         }
     }
 
-    protected function validateUri($uri): void
+    protected function validateUri(mixed $uri): void
     {
         if (!filter_var($uri, \FILTER_VALIDATE_URL)) {
             throw new \InvalidArgumentException('Uri is not valid');
@@ -374,6 +406,7 @@ class Axepta extends Blowfish
     /** @var string */
     public const DATA_FIELD = 'Data';
 
+    /** @param array<string, mixed> $httpRequest */
     public function setResponse(array $httpRequest): void
     {
         // use lowercase internally
@@ -386,38 +419,37 @@ class Axepta extends Blowfish
         $this->parameters = $this->filterRequestParameters($httpRequest);
     }
 
-    /**
-     * @var string
-     */
-    private $shaSign;
-
-    private $dataString;
+    private ?string $dataString = null;
 
     /**
      * Filter http request parameters.
-     *
-     * @param array $requestParameters
      */
-    private function filterRequestParameters(array $httpRequest)
+    /**
+     * @param array<string, mixed> $httpRequest
+     *
+     * @return array<string, mixed>
+     */
+    private function filterRequestParameters(array $httpRequest): array
     {
         // filter request for Sips parameters
         $parameters = $this->parameters;
-        if (!\array_key_exists(self::DATA_FIELD, $httpRequest) || $httpRequest[self::DATA_FIELD] == '') {
+        if (!\array_key_exists(self::DATA_FIELD, $httpRequest) || '' == $httpRequest[self::DATA_FIELD]) {
             // throw new InvalidArgumentException('Data parameter not present in parameters.');
             $parameters['Debug'] = implode('&', $httpRequest);
             foreach ($httpRequest as $key => $value) {
-                $key = ($key == 'mid') ? 'MerchantID' : $key;
+                $key = ('mid' == $key) ? 'MerchantID' : $key;
                 $parameters[$key] = $value;
             }
         } else {
             $parameters[self::DATA_FIELD] = $httpRequest[self::DATA_FIELD];
             $this->bf_set_key($this->cryptKey);
-            $this->dataString = $this->decrypt(hex2bin($parameters[self::DATA_FIELD]));
+            // expand() pads the plain text with NUL bytes up to the Blowfish block: they would end the last value.
+            $this->dataString = rtrim($this->decrypt(hex2bin($parameters[self::DATA_FIELD])), "\0");
             $parameters['Debug'] = $this->dataString;
             $dataParams = explode('&', $this->dataString);
             foreach ($dataParams as $dataParamString) {
                 $dataKeyValue = explode('=', $dataParamString, 2);
-                $key = ($dataKeyValue[0] == 'mid') ? 'MerchantID' : $dataKeyValue[0];
+                $key = ('mid' == $dataKeyValue[0]) ? 'MerchantID' : $dataKeyValue[0];
                 $parameters[$key] = $dataKeyValue[1];
             }
         }
@@ -425,34 +457,33 @@ class Axepta extends Blowfish
         return $parameters;
     }
 
-    public function getSeal()
+    public function getSeal(): ?string
     {
-        return $this->shaSign;
+        // the sign is never stored: the MAC is checked by isValid()
+        return null;
     }
 
-    private function extractShaSign(array $parameters)
+    /** @param array<string, mixed> $parameters */
+    private function extractShaSign(array $parameters): mixed
     {
-        if (!\array_key_exists(self::SHASIGN_FIELD, $parameters) || $parameters[self::SHASIGN_FIELD] == '') {
+        if (!\array_key_exists(self::SHASIGN_FIELD, $parameters) || '' == $parameters[self::SHASIGN_FIELD]) {
             throw new \InvalidArgumentException('SHASIGN parameter not present in parameters.');
         }
 
         return $parameters[self::SHASIGN_FIELD];
     }
 
-    public function isValid()
+    public function isValid(): bool
     {
-        // return $this->shaCompose($this->RHMACFields) == $this->shaSign;
-        return $this->shaCompose($this->RHMACFields) == $this->parameters['MAC'];
+        return $this->shaCompose($this->RHMACFields) == $this->parameters[self::SHASIGN_FIELD];
     }
 
     /**
      * Retrieves a response parameter.
      *
-     * @param string $param
-     *
      * @throws \InvalidArgumentException
      */
-    public function getParam($key)
+    public function getParam(string $key): mixed
     {
         if (method_exists($this, 'get'.$key)) {
             return $this->{'get'.$key}();
@@ -472,19 +503,19 @@ class Axepta extends Blowfish
     /**
      * @return int Amount in cents
      */
-    public function getAmount()
+    public function getAmount(): int
     {
         $value = trim($this->parameters['Amount']);
 
         return (int) $value;
     }
 
-    public function isSuccessful()
+    public function isSuccessful(): bool
     {
         return \in_array($this->getParam('Status'), ['OK', 'AUTHORIZED']);
     }
 
-    public function getDataString()
+    public function getDataString(): ?string
     {
         return $this->dataString;
     }

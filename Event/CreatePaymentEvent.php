@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /*
  * This file is part of the Thelia package.
  * http://www.thelia.net
@@ -32,7 +34,7 @@ class CreatePaymentEvent extends ActionEvent
     protected Order $currentOrder;
     protected bool $success = false;
 
-    protected string $errorMessage;
+    protected string $errorMessage = '';
 
     public function __construct(Order $originalOrder, Order $currentOrder)
     {
@@ -40,12 +42,7 @@ class CreatePaymentEvent extends ActionEvent
         $this->currentOrder = $currentOrder;
     }
 
-    /**
-     * @param bool $success
-     *
-     * @return $this
-     */
-    public function setSuccess($success)
+    public function setSuccess(bool $success): static
     {
         $this->success = $success;
 
@@ -72,13 +69,10 @@ class CreatePaymentEvent extends ActionEvent
         return $this->errorMessage;
     }
 
-    /**
-     * @param string $errorMessage
-     * @return $this
-     */
-    public function setErrorMessage($errorMessage)
+    public function setErrorMessage(string $errorMessage): static
     {
         $this->errorMessage = $errorMessage;
+
         return $this;
     }
 }

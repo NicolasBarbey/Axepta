@@ -1,11 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Axepta\Controller;
 
 use Axepta\Axepta;
 use Axepta\Form\ConfigurationForm;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
 use Thelia\Controller\Admin\BaseAdminController;
-use Thelia\Core\HttpFoundation\Request;
+use Thelia\Core\HttpFoundation\Session\Session;
 use Thelia\Core\Security\AccessManager;
 use Thelia\Core\Security\Resource\AdminResources;
 use Thelia\Core\Translation\Translator;
@@ -14,70 +18,51 @@ use Thelia\Tools\URL;
 
 class ConfigurationController extends BaseAdminController
 {
-    public function configure(Request $request)
+    #[Route('/admin/module/axepta/configure', name: 'axepta.configure', methods: ['POST'])]
+    public function configure(): Response
     {
         if (null !== $response = $this->checkAuth(AdminResources::MODULE, 'Axepta', AccessManager::UPDATE)) {
             return $response;
         }
 
-        // Create the Form from the request
         $configurationForm = $this->createForm(ConfigurationForm::getName());
 
         try {
-            // Check the form against constraints violations
-            $form = $this->validateForm($configurationForm, "POST");
+            $form = $this->validateForm($configurationForm, 'POST');
 
-            // Get the form field values
-            $data = $form->getData();
-
-            foreach ($data as $name => $value) {
-                if (is_array($value)) {
+            foreach ($form->getData() as $name => $value) {
+                if (\is_array($value)) {
                     $value = implode(';', $value);
                 }
 
-                Axepta::setConfigValue($name, $value);
+                Axepta::setConfigValue($name, \is_bool($value) ? (int) $value : $value);
             }
 
-            // Log configuration modification
-            $this->adminLogAppend(
-                "axepta.configuration.message",
-                AccessManager::UPDATE,
-                "Axepta configuration updated"
+            $this->adminLogAppend('axepta.configuration.message', AccessManager::UPDATE, 'Axepta configuration updated');
+
+            /** @var Session $session */
+            $session = $this->getSession();
+            $session->getFlashBag()->add(
+                'success',
+                Translator::getInstance()->trans('Configuration saved', [], Axepta::DOMAIN_NAME)
             );
 
-            // Redirect to the success URL,
-            if ($request->get('save_mode') === 'stay') {
-                // If we have to stay on the same page, redisplay the configuration page/
-                $route = '/admin/module/Axepta';
-            } else {
-                // If we have to close the page, go back to the module back-office page.
-                $route = '/admin/modules';
-            }
+            $route = 'close' === $this->getRequest()->get('save_mode') ? '/admin/modules' : '/admin/module/Axepta';
 
             return $this->generateRedirect(URL::getInstance()->absoluteUrl($route));
-
-            // An exit is performed after redirect.+
-        } catch (FormValidationException $ex) {
-            // Form cannot be validated. Create the error message using
-            // the BaseAdminController helper method.
-            $error_msg = $this->createStandardFormValidationErrorMessage($ex);
-        } catch (\Exception $ex) {
-            // Any other error
-            $error_msg = $ex->getMessage();
+        } catch (FormValidationException $exception) {
+            $errorMessage = $this->createStandardFormValidationErrorMessage($exception);
+        } catch (\Exception $exception) {
+            $errorMessage = $exception->getMessage();
         }
 
-        // At this point, the form has errors, and should be redisplayed. We do not redirect,
-        // just redisplay the same template.
-        // Set up the Form error context, to make error information available in the template.
         $this->setupFormErrorContext(
-            Translator::getInstance()->trans("Axepta configuration", [], Axepta::DOMAIN_NAME),
-            $error_msg,
+            Translator::getInstance()->trans('Axepta configuration', [], Axepta::DOMAIN_NAME),
+            $errorMessage,
             $configurationForm,
-            $ex
+            $exception
         );
 
-        // Do not redirect at this point, or the error context will be lost.
-        // Just redisplay the current template.
-        return $this->render('module-configure', array('module_code' => 'Payline'));
+        return $this->generateRedirect(URL::getInstance()->absoluteUrl('/admin/module/Axepta'));
     }
 }

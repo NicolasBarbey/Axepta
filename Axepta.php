@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /*
  * This file is part of the Thelia package.
  * http://www.thelia.net
@@ -10,29 +12,20 @@
  * file that was distributed with this source code.
  */
 
-/*      Copyright (c) OpenStudio */
-/*      email : dev@thelia.net */
-/*      web : http://www.thelia.net */
-
-/*      For the full copyright and license information, please view the LICENSE.txt */
-/*      file that was distributed with this source code. */
-
 namespace Axepta;
 
 use Axepta\Service\PaymentService;
-use Axepta\Util\Axepta as AxeptaPayment;
 use Propel\Runtime\Connection\ConnectionInterface;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
 use Symfony\Component\Finder\Finder;
-use Thelia\Core\HttpFoundation\Response;
-use Thelia\Install\Database;
+use Symfony\Component\HttpFoundation\Response;
+use Thelia\Core\Install\Database;
 use Thelia\Log\Tlog;
 use Thelia\Model\Order;
 use Thelia\Module\AbstractPaymentModule;
 
 class Axepta extends AbstractPaymentModule
 {
-    /** @var string */
     public const DOMAIN_NAME = 'axepta';
 
     public const MERCHANT_ID = 'merchant_id';
@@ -54,124 +47,122 @@ class Axepta extends AbstractPaymentModule
 
     public const AXCEPTA_CREATE_PAYMENT_EVENT = 'axepta.axcepta_create_payment_event';
 
-    public static function isSubscriptionMode() : bool
+    public static function isSubscriptionMode(): bool
     {
-        return in_array(self::getConfigValue(Axepta::PAYMENT_FEATURE), [
+        return \in_array(self::getConfigValue(self::PAYMENT_FEATURE), [
             self::PAYMENT_FEATURE_VARIABLE_AMOUNT_SUBSCRIPTION,
-            self::PAYMENT_FEATURE_FIXED_AMOUNT_SUBSCRIPTION
+            self::PAYMENT_FEATURE_FIXED_AMOUNT_SUBSCRIPTION,
         ], true);
     }
 
-    public static function isUniqueMode() : bool
+    public static function isUniqueMode(): bool
     {
-        return self::getConfigValue(Axepta::PAYMENT_FEATURE) === self::PAYMENT_FEATURE_UNIQUE;
+        return self::PAYMENT_FEATURE_UNIQUE === self::getConfigValue(self::PAYMENT_FEATURE);
     }
 
-    /**
-     * @throws \JsonException
-     * @throws \Propel\Runtime\Exception\PropelException
-     */
     public function pay(Order $order): ?Response
     {
         /** @var PaymentService $paymentService */
-        $paymentService = $this->getContainer()->get('axepta_payment_service');
+        $paymentService = $this->getContainer()->get(PaymentService::class);
 
-        /** @var AxeptaPayment $paymentRequest, array $data */
         [$paymentRequest, $data] = $paymentService->createPaymentData($order);
 
         $order
-            ->setTransactionRef($paymentRequest->getTransID())
+            ->setTransactionRef((string) $paymentRequest->getTransID())
             ->save();
 
         return $this->generateGatewayFormResponse($order, $paymentRequest->getUrl(), $data);
     }
 
-    public function isValidPayment()
+    public function isValidPayment(): bool
     {
-        $pf = self::getConfigValue(self::PAYMENT_FEATURE, null);
-        $hmac = self::getConfigValue(self::HMAC, null);
-        $merchantId = self::getConfigValue(self::MERCHANT_ID, null);
-        $cryptKey = self::getConfigValue(self::CRYPT_KEY, null);
-        $mode = self::getConfigValue(self::MODE, null);
-        $valid = true;
+        $paymentFeature = self::getConfigValue(self::PAYMENT_FEATURE);
+        $hmac = self::getConfigValue(self::HMAC);
+        $merchantId = self::getConfigValue(self::MERCHANT_ID);
+        $cryptKey = self::getConfigValue(self::CRYPT_KEY);
+        $mode = self::getConfigValue(self::MODE);
 
-        if (($pf === null || $hmac === null || $merchantId === null || $cryptKey === null) && $mode !== 'TEST') {
+        if ((null === $paymentFeature || null === $hmac || null === $merchantId || null === $cryptKey) && 'TEST' !== $mode) {
             Tlog::getInstance()->error('Axepta module is not properly configured, some configuration data are missing.');
 
             return false;
         }
 
-        if ($mode === 'TEST') {
-            $raw_ips = explode("\n", self::getConfigValue(self::ALLOWED_IP_LIST, ''));
-            $allowed_client_ips = [];
-
-            foreach ($raw_ips as $ip) {
-                $allowed_client_ips[] = trim($ip);
-            }
-
-            $client_ip = $this->getRequest()->getClientIp();
-
-            $valid = \in_array($client_ip, $allowed_client_ips) || \in_array('*', $allowed_client_ips);
+        if ('TEST' === $mode && !$this->isClientAllowedInTestMode()) {
+            return false;
         }
 
-        if ($valid) {
-            // Check if total order amount is in the module's limits
-            $valid = $this->checkMinMaxAmount(self::MINIMUM_AMOUNT, self::MAXIMUM_AMOUNT);
-        }
-
-        return $valid;
+        return $this->checkMinMaxAmount(self::MINIMUM_AMOUNT, self::MAXIMUM_AMOUNT);
     }
 
-    protected function checkMinMaxAmount($min, $max)
+    private function isClientAllowedInTestMode(): bool
     {
-        $order_total = $this->getCurrentOrderTotalAmount();
+        $allowedClientIps = array_map(
+            'trim',
+            explode("\n", (string) self::getConfigValue(self::ALLOWED_IP_LIST, ''))
+        );
 
-        $min_amount = self::getConfigValue($min, 0);
-        $max_amount = self::getConfigValue($max, 0);
-
-        return $order_total > 0 && ($min_amount <= 0 || $order_total >= $min_amount) && ($max_amount <= 0 || $order_total <= $max_amount);
+        return \in_array('*', $allowedClientIps, true)
+            || \in_array($this->getRequest()->getClientIp(), $allowedClientIps, true);
     }
 
-    /**
-     * Defines how services are loaded in your modules.
-     */
+    protected function checkMinMaxAmount(string $minimumKey, string $maximumKey): bool
+    {
+        $orderTotal = $this->getCurrentOrderTotalAmount();
+
+        $minimumAmount = (float) self::getConfigValue($minimumKey, '0');
+        $maximumAmount = (float) self::getConfigValue($maximumKey, '0');
+
+        return $orderTotal > 0
+            && ($minimumAmount <= 0 || $orderTotal >= $minimumAmount)
+            && ($maximumAmount <= 0 || $orderTotal <= $maximumAmount);
+    }
+
     public static function configureServices(ServicesConfigurator $servicesConfigurator): void
     {
         $servicesConfigurator->load(self::getModuleCode().'\\', __DIR__)
-            ->exclude([THELIA_MODULE_DIR.ucfirst(self::getModuleCode()).'/I18n/*'])
+            ->exclude([
+                __DIR__.'/I18n',
+                __DIR__.'/Config',
+                __DIR__.'/Tests',
+                __DIR__.'/templates',
+                __FILE__,
+            ])
             ->autowire(true)
             ->autoconfigure(true);
+
+        // pay() runs on a module instance the core builds itself, whose only way to a service is the container.
+        $servicesConfigurator->set(PaymentService::class)
+            ->autowire(true)
+            ->public();
     }
 
-    public function preActivation(ConnectionInterface $con = null)
+    public function preActivation(?ConnectionInterface $con = null): bool
     {
-        if (!self::getConfigValue('is_initialized', false)) {
+        if (!self::getConfigValue('is_initialized', '')) {
             $database = new Database($con);
 
             $database->insertSql(null, [__DIR__.'/Config/TheliaMain.sql']);
 
-            self::setConfigValue('is_initialized', true);
+            self::setConfigValue('is_initialized', '1');
         }
 
         return true;
     }
 
     /**
-     * Execute sql files in Config/update/ folder named with module version (ex: 1.0.1.sql).
-     *
-     * @param ConnectionInterface $con
+     * Plays the SQL files of Config/update/ named after a module version newer than the installed one.
      */
-    public function update($currentVersion, $newVersion, ConnectionInterface $con = null): void
+    public function update($currentVersion, $newVersion, ?ConnectionInterface $con = null): void
     {
         $finder = Finder::create()
             ->name('*.sql')
             ->depth(0)
             ->sortByName()
-            ->in(__DIR__.DS.'Config'.DS.'update');
+            ->in(__DIR__.'/Config/update');
 
         $database = new Database($con);
 
-        /** @var \SplFileInfo $file */
         foreach ($finder as $file) {
             if (version_compare($currentVersion, $file->getBasename('.sql'), '<')) {
                 $database->insertSql(null, [$file->getPathname()]);

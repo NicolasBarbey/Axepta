@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /*
  * This file is part of the Thelia package.
  * http://www.thelia.net
@@ -46,7 +48,7 @@ class SendConfirmationEmail implements EventSubscriberInterface
      */
     public function sendConfirmationEmail(OrderEvent $event): void
     {
-        if (Axepta::getConfigValue(Axepta::SEND_CONFIRMATION_MESSAGE_ONLY_IF_PAID, true)) {
+        if (Axepta::getConfigValue(Axepta::SEND_CONFIRMATION_MESSAGE_ONLY_IF_PAID, '1')) {
             // We send the order confirmation email only if the order is paid
             $order = $event->getOrder();
 
@@ -61,16 +63,16 @@ class SendConfirmationEmail implements EventSubscriberInterface
      *
      * @throws \Propel\Runtime\Exception\PropelException
      */
-    public function updateStatus(OrderEvent $event, $eventName, EventDispatcherInterface $dispatcher): void
+    public function updateStatus(OrderEvent $event, string $eventName, EventDispatcherInterface $dispatcher): void
     {
         $order = $event->getOrder();
 
-        if ($order->isPaid() && $order->getPaymentModuleId() === Axepta::getModuleId()) {
+        if ($order->isPaid() && $order->getPaymentModuleId() === (int) Axepta::getModuleId()) {
             $dispatcher->dispatch($event, TheliaEvents::ORDER_SEND_CONFIRMATION_EMAIL);
         }
     }
 
-    public static function getSubscribedEvents()
+    public static function getSubscribedEvents(): array
     {
         return [
             TheliaEvents::ORDER_UPDATE_STATUS => ['updateStatus', 128],

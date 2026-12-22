@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /*
  * This file is part of the Thelia package.
  * http://www.thelia.net
@@ -19,6 +21,7 @@ namespace Axepta\Command;
 
 use Axepta\Axepta;
 use Axepta\Event\CreatePaymentEvent;
+use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -32,13 +35,12 @@ use Thelia\Model\OrderQuery;
  * Projet: thelia25
  * Date: 24/01/2024.
  */
+#[AsCommand(name: 'create-axcepta-payment', description: 'Create a new Axepta payment for a given order')]
 class CreatePayment extends ContainerAwareCommand
 {
     protected function configure(): void
     {
         $this
-            ->setName('create-axcepta-payment')
-            ->setDescription('Create a new Axepta payment for a given order')
             ->addArgument(
                 'original_order_ref',
                 InputArgument::REQUIRED,
@@ -52,12 +54,12 @@ class CreatePayment extends ContainerAwareCommand
         ;
     }
 
-    protected function execute(InputInterface $input, OutputInterface $output)
+    protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        if (! Axepta::isSubscriptionMode()) {
+        if (!Axepta::isSubscriptionMode()) {
             $output->writeln(
                 '<error>This command is intended for use when the subscription payment feature is enabled.'
-                       .'Subscription feature is not currently activated. ($feat is activated)</error>'
+                       .'Subscription feature is not currently activated.</error>'
             );
 
             return Command::INVALID;

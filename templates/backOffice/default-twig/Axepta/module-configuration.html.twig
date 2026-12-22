@@ -1,0 +1,51 @@
+{# Fragment rendered by the `module.configuration` hook (Axepta\Hook\BackHook), inside the core page
+   module/configure.html.twig. getForm() returns a blank form, or the one replayed after a failed validation. #}
+<div class="card" data-testid="axepta-configuration">
+    <div class="card-body">
+        <h2 class="h5 mb-3">{{ 'Axepta Configuration'|trans({}, 'axepta.bo.default-twig') }}</h2>
+
+        {% set form = getForm('axepta_configuration') %}
+
+        {% form_theme form with bo_form_themes only %}
+
+        {% if form.vars.errors|length > 0 %}
+            <div class="alert alert-danger" data-testid="axepta-error">{{ form_errors(form) }}</div>
+        {% endif %}
+
+        {{ form_start(form, { action: save_url, method: 'post', attr: { 'data-testid': 'axepta-config-form' } }) }}
+            <div class="row">
+                <div class="col-md-6">
+                    <h3 class="h6">{{ 'Access to Axepta Platform'|trans({}, 'axepta.bo.default-twig') }}</h3>
+                    {% for fieldName in ['active_payment_feature', 'merchant_id', 'hmac', 'crypt_key'] %}
+                        {{ _self.field(form[fieldName]) }}
+                    {% endfor %}
+                    <div class="alert alert-info">
+                        {{ 'When in test mode, <a target="_new" href="https://docs.axepta.bnpparibas/display/DOCBNP/Test+Cards+-+Authentication">use these test cards</a> to test the payment.'|trans({}, 'axepta.bo.default-twig')|raw }}
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h3 class="h6">{{ 'Payment configuration'|trans({}, 'axepta.bo.default-twig') }}</h3>
+                    {% for fieldName in ['send_confirmation_message_only_if_paid', 'run_mode', 'allowed_ip_list', 'log_axcepta_response', 'minimum_amount', 'maximum_amount'] %}
+                        {{ _self.field(form[fieldName]) }}
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-end gap-2 mt-3">
+                <a href="{{ close_url }}" class="btn btn-outline-secondary">{{ 'Cancel'|trans }}</a>
+                <button type="submit" name="save_mode" value="stay" class="btn btn-primary" data-testid="axepta-config-save">
+                    <i class="bi bi-check2" aria-hidden="true"></i> {{ 'Save'|trans }}
+                </button>
+                <button type="submit" name="save_mode" value="close" class="btn btn-outline-primary">
+                    {{ 'Save and close'|trans }}
+                </button>
+            </div>
+        {{ form_end(form) }}
+    </div>
+</div>
+
+{% macro field(field) %}
+    <div class="mb-3">
+        {{ form_row(field, { help: field.vars.label_attr.help ?? null, help_html: true }) }}
+    </div>
+{% endmacro %}

@@ -1,6 +1,8 @@
 <?php
 
-return array(
+declare(strict_types=1);
+
+return [
     'Allowed IPs in test mode' => 'Adresse IP autorisé en mode de test ',
     'Blowfish encryption key' => 'Clé de cryptage Blowfish',
     'HMAC key' => 'Clé HMAC',
@@ -18,4 +20,6 @@ return array(
     'Unique payment' => 'Paiement unique',
     'Fixed amount subscription' => 'Abonnement à montant fixe',
     'Variable amount subscription' => 'Abonnement à montant variable',
-);
+    'Configuration saved' => 'Configuration enregistrée',
+    'Axepta configuration' => 'Configuration d\'Axepta',
+];
