@@ -5,11 +5,18 @@ declare(strict_types=1);
 namespace Axepta\Tests\Integration;
 
 use Axepta\Axepta;
+use Axepta\Event\CreatePaymentEvent;
+use Axepta\EventListener\SubscriptionPaymentListener;
+use Axepta\Model\AxceptaScheme;
+use Axepta\Model\AxceptaSchemeQuery;
 use Axepta\Service\PaymentService;
 use Axepta\Util\Axepta as AxeptaPayment;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Thelia\Core\Event\Order\OrderEvent;
 use Thelia\Core\Event\TheliaEvents;
+use Thelia\Core\Translation\Translator;
+use Thelia\Domain\Order\Exception\OrderStatusTransitionRefusedException;
+use Thelia\Exception\TheliaProcessException;
 use Thelia\Log\Tlog;
 use Thelia\Model\Order;
 use Thelia\Model\OrderHistoryQuery;
@@ -70,7 +77,7 @@ final class PaymentFlowTest extends IntegrationTestCase
     /** @return iterable<string, array{string, string}> */
     public static function answersThatMustChangeNothing(): iterable
     {
-        foreach (['processing', 'sent', 'canceled', 'refunded'] as $status) {
+        foreach (['processing', 'sent', 'refunded'] as $status) {
             yield "success on a $status order" => [$status, 'OK'];
         }
 
@@ -143,7 +150,7 @@ final class PaymentFlowTest extends IntegrationTestCase
         self::assertSame(0, $confirmations->count);
     }
 
-    public function testAPaymentThatLosesAgainstACancellationIsNotReportedAsASuccess(): void
+    public function testAPaymentMadeAfterACancellationOfTheSameMomentIsKept(): void
     {
         $order = $this->order();
         $canceled = OrderStatusQuery::getCancelledStatus()?->getId();
@@ -152,18 +159,76 @@ final class PaymentFlowTest extends IntegrationTestCase
             OrderQuery::create()->filterById($event->getOrder()->getId())->update(['StatusId' => $canceled]);
         }, 1000);
 
-        self::assertSame('unchanged', $this->notify($this->answer('OK')));
-        self::assertSame('canceled', $this->statusOf($order));
+        self::assertSame('success', $this->notify($this->answer('OK')));
+        self::assertSame('paid', $this->statusOf($order));
     }
 
-    public function testAPaymentOnACanceledOrderIsNotedOnceForTheMerchant(): void
+    public function testAPaymentOfAnOrderCancelledBeforeBeingPaidIsKept(): void
     {
         $order = $this->order('canceled');
 
-        $this->notify($this->answer('OK'));
-        $this->notify($this->answer('OK'));
+        self::assertSame('success', $this->notify($this->answer('OK')));
+        self::assertSame('paid', $this->statusOf($order));
+        self::assertSame(0, $this->notesOf($order));
+    }
 
+    public function testAPaymentOnAnOrderCancelledAfterItsInvoiceIsNotedOnceForTheMerchant(): void
+    {
+        $order = $this->order('canceled');
+        $order->setInvoiceDate('2026-01-01')->save();
+
+        self::assertSame('unchanged', $this->notify($this->answer('OK')));
+        self::assertSame('unchanged', $this->notify($this->answer('OK')));
+        self::assertSame('canceled', $this->statusOf($order));
         self::assertSame(1, $this->notesOf($order));
+    }
+
+    public function testAPaymentTheShopRefusesToApplyIsNotedForTheMerchant(): void
+    {
+        $order = $this->order('canceled');
+
+        $this->dispatcher()->addListener(TheliaEvents::ORDER_UPDATE_STATUS, static function (): void {
+            throw new TheliaProcessException('Not enough stock');
+        }, 1000);
+
+        self::assertSame('unchanged', $this->notify($this->answer('OK')));
+        self::assertSame('canceled', $this->statusOf($order));
+        self::assertSame(1, $this->notesOf($order));
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function keysThatProveNothing(): iterable
+    {
+        yield 'an empty key' => ['TEST', ''];
+        yield 'the demonstration key in production' => ['PRODUCTION', self::HMAC_KEY];
+    }
+
+    #[DataProvider('keysThatProveNothing')]
+    public function testAKeyAnyoneKnowsProvesNothing(string $mode, string $key): void
+    {
+        Axepta::setConfigValue(Axepta::MODE, $mode);
+        Axepta::setConfigValue(Axepta::HMAC, $key);
+        $order = $this->order();
+
+        self::assertSame('invalid', $this->notify($this->answer('OK', key: $key)));
+        self::assertSame('not_paid', $this->statusOf($order));
+    }
+
+    #[DataProvider('keysThatProveNothing')]
+    public function testThePaymentMeanIsHiddenWithAKeyThatProvesNothing(string $mode, string $key): void
+    {
+        Axepta::setConfigValue(Axepta::MODE, $mode);
+        Axepta::setConfigValue(Axepta::HMAC, $key);
+
+        self::assertFalse(Axepta::hasUsableKey());
+    }
+
+    public function testAnAnswerWithoutTheMerchantIdIsStillVerified(): void
+    {
+        $order = $this->order();
+
+        self::assertSame('success', $this->notify($this->answer('OK', withMerchantId: false)));
+        self::assertSame('paid', $this->statusOf($order));
     }
 
     public function testAPaymentOfAnotherAmountIsNotedForTheMerchant(): void
@@ -226,6 +291,142 @@ final class PaymentFlowTest extends IntegrationTestCase
         self::assertSame('canceled', $this->statusOf($unpaid));
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function answersThatMoveAnUnpaidOrder(): iterable
+    {
+        yield 'success' => ['OK'];
+        yield 'failure' => ['FAILED'];
+    }
+
+    #[DataProvider('answersThatMoveAnUnpaidOrder')]
+    public function testATransitionTheShopRefusesLeavesTheOrderAsItIs(string $answer): void
+    {
+        $order = $this->order();
+
+        $this->dispatcher()->addListener(TheliaEvents::ORDER_UPDATE_STATUS, static function (OrderEvent $event): void {
+            throw new OrderStatusTransitionRefusedException('ref', 'not_paid', 'other');
+        }, 1000);
+
+        self::assertSame('unchanged', $this->notify($this->answer($answer)));
+        self::assertFalse($this->service()->cancelByCustomer($order));
+        self::assertSame('not_paid', $this->statusOf($order));
+    }
+
+    public function testAStatusMoveDroppedByAListenerIsNotRetriedForEver(): void
+    {
+        $order = $this->order();
+        $attempts = new class {
+            public int $count = 0;
+        };
+
+        $this->dispatcher()->addListener(TheliaEvents::ORDER_UPDATE_STATUS, static function (OrderEvent $event) use ($attempts): void {
+            if (++$attempts->count > 5) {
+                throw new \LogicException('Retried for ever.');
+            }
+
+            $event->stopPropagation();
+        }, 1000);
+
+        self::assertSame('unchanged', $this->notify($this->answer('OK')));
+        self::assertSame(1, $attempts->count);
+        self::assertSame(1, $this->notesOf($order));
+    }
+
+    public function testAnEmptyAmountAndCurrencyAreNotAMismatch(): void
+    {
+        $order = $this->order();
+
+        self::assertSame('success', $this->notify($this->answer('OK', ['Amount' => '', 'Currency' => ''])));
+        self::assertSame('paid', $this->statusOf($order));
+    }
+
+    public function testASchemeWithoutCardHolderIsStillRemembered(): void
+    {
+        Axepta::setConfigValue(Axepta::PAYMENT_FEATURE, Axepta::PAYMENT_FEATURE_VARIABLE_AMOUNT_SUBSCRIPTION);
+        $order = $this->order();
+
+        self::assertSame('success', $this->notify($this->answer('OK', ['schemeReferenceID' => 'scheme-1', 'card' => 'x'])));
+        self::assertNotNull(AxceptaSchemeQuery::create()->findOneByOrderId($order->getId()));
+    }
+
+    /** @return iterable<string, array{string, string, bool}> */
+    public static function ordersTheCommandMustNotCharge(): iterable
+    {
+        yield 'a paid order' => ['paid', 'Axepta', true];
+        yield 'an order of another payment module' => ['not_paid', 'Cheque', true];
+        yield 'an order of another customer' => ['not_paid', 'Axepta', false];
+    }
+
+    #[DataProvider('ordersTheCommandMustNotCharge')]
+    public function testTheCommandChargesOnlyAnOrderThatCanRecordThePayment(string $statusCode, string $moduleCode, bool $sameCustomer): void
+    {
+        $original = $this->subscribedOrder();
+        $order = $this->order($statusCode, $moduleCode, 'renewal');
+
+        if ($sameCustomer) {
+            $order->setCustomerId($original->getCustomerId())->save();
+        }
+
+        $listener = $this->subscriptionListener();
+        $event = new CreatePaymentEvent($original, $order);
+        $listener->createPayment($event);
+
+        self::assertSame(0, $listener->calls);
+        self::assertFalse($event->isSuccess());
+        self::assertNotSame('', (string) $event->getErrorMessage());
+    }
+
+    public function testTheCommandPaysARenewalFromTheUnsignedAnswerOfTheBank(): void
+    {
+        $original = $this->subscribedOrder();
+        $order = $this->order(transactionRef: 'renewal');
+        $order->setCustomerId($original->getCustomerId())->save();
+
+        $listener = $this->subscriptionListener();
+        $event = new CreatePaymentEvent($original, $order);
+        $listener->createPayment($event);
+
+        self::assertSame(1, $listener->calls);
+        self::assertTrue($event->isSuccess());
+        self::assertSame('paid', $this->statusOf($order));
+    }
+
+    private function subscribedOrder(): Order
+    {
+        Axepta::setConfigValue(Axepta::PAYMENT_FEATURE, Axepta::PAYMENT_FEATURE_VARIABLE_AMOUNT_SUBSCRIPTION);
+        $order = $this->order('paid', transactionRef: 'original');
+
+        (new AxceptaScheme())
+            ->setOrderId($order->getId())
+            ->setSchemeReferenceId('scheme-1')
+            ->setNumber('1')
+            ->setExpiryDate('202912')
+            ->setBrand('VISA')
+            ->setName('A')
+            ->save();
+
+        return $order;
+    }
+
+    private function subscriptionListener(): SubscriptionPaymentListener
+    {
+        return new class($this->service(), static::getContainer()->get(Translator::class)) extends SubscriptionPaymentListener {
+            public int $calls = 0;
+
+            protected function sendPaymentRequest(array $data): string
+            {
+                ++$this->calls;
+                $bank = new AxeptaPayment('');
+                $bank->bf_set_key('Tc5*2D_xs7B[6E?w');
+                parse_str(rtrim($bank->decrypt(hex2bin($data['Data'])), "\0"), $sent);
+
+                return http_build_query([
+                    'Data' => bin2hex($bank->encrypt($bank->expand('TransID='.$sent['TransID'].'&Status=OK&Code=00000000'))),
+                ]);
+            }
+        };
+    }
+
     private function service(): PaymentService
     {
         return static::getContainer()->get(PaymentService::class);
@@ -261,7 +462,7 @@ final class PaymentFlowTest extends IntegrationTestCase
     }
 
     /** @param array<string, string> $extra */
-    private function answer(string $status, array $extra = [], bool $signed = true, ?int $names = null): string
+    private function answer(string $status, array $extra = [], bool $signed = true, ?int $names = null, string $key = self::HMAC_KEY, bool $withMerchantId = true): string
     {
         $fields = [
             'PayID' => 'a1b2c3d4e5f6',
@@ -272,7 +473,11 @@ final class PaymentFlowTest extends IntegrationTestCase
         ] + $extra;
 
         if ($signed) {
-            $fields['MAC'] = hash_hmac('sha256', implode('*', [$fields['PayID'], $fields['TransID'], $fields['mid'], $fields['Status'], $fields['Code']]), self::HMAC_KEY);
+            $fields['MAC'] = hash_hmac('sha256', implode('*', [$fields['PayID'], $fields['TransID'], $fields['mid'], $fields['Status'], $fields['Code']]), $key);
+        }
+
+        if (!$withMerchantId) {
+            unset($fields['mid']);
         }
 
         if (null !== $names) {

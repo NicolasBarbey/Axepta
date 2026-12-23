@@ -94,16 +94,18 @@ class NotificationController extends BasePaymentModuleController
             throw new BadRequestHttpException(previous: $exception);
         }
 
-        if ('success' === $action || 'pending' === $action) {
+        if ('success' === $action) {
             $this->redirectToSuccessPage($order->getId());
         }
 
-        $this->redirectToFailurePage(
-            $order->getId(),
-            'failure' === $action
-                ? PaymentService::failureCause($paymentResponse)
-                : Translator::getInstance()->trans('Your payment could not be confirmed. Please contact us before paying again.', [], Axepta::DOMAIN_NAME)
-        );
+        $translator = Translator::getInstance();
+
+        $this->redirectToFailurePage($order->getId(), match ($action) {
+            'failure' => PaymentService::failureCause($paymentResponse),
+            'pending' => $translator->trans('Your payment is being processed by the bank. Please do not pay again.', [], Axepta::DOMAIN_NAME),
+            'unchanged' => $translator->trans('This order no longer awaits a payment. Please contact us.', [], Axepta::DOMAIN_NAME),
+            'invalid' => $translator->trans('Your payment could not be confirmed. Please contact us before paying again.', [], Axepta::DOMAIN_NAME),
+        });
     }
 
     /** @return array<string, mixed> */

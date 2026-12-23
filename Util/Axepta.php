@@ -44,6 +44,10 @@ class Axepta extends Blowfish
 
     public const INSTALMENT = 'INSTALMENT';
 
+    public const DEMO_HMAC_KEY = '4n!BmF3_?9oJ2Q*z(iD7q6[RSb5)a]A8';
+
+    public const UNUSABLE_KEY_MESSAGE = 'the HMAC key of the module configuration is empty, or is the public demonstration key while the module is in production mode.';
+
     private mixed $secretKey = null;
 
     private mixed $cryptKey = null;
@@ -186,13 +190,10 @@ class Axepta extends Blowfish
         // compose SHA string
         $shaString = '';
         foreach ($parameters as $key) {
-            if (\array_key_exists($key, $this->parameters) && !empty($this->parameters[$key])) {
-                $value = $this->parameters[$key];
-                $shaString .= $value;
-            }
+            $shaString .= (string) ($this->parameters[$key] ?? '');
             $shaString .= (array_search($key, $parameters) != (\count($parameters) - 1)) ? '*' : '';
         }
-        return hash_hmac('sha256', $shaString, $this->secretKey);
+        return hash_hmac('sha256', $shaString, (string) $this->secretKey);
     }
 
     public function getShaSign(): string
@@ -516,9 +517,15 @@ class Axepta extends Blowfish
         return '' !== (string) ($this->parameters[self::SHASIGN_FIELD] ?? '');
     }
 
+    public static function isKeyUsable(?string $key, bool $isTestMode): bool
+    {
+        return '' !== trim((string) $key) && ($isTestMode || self::DEMO_HMAC_KEY !== $key);
+    }
+
     public function isValid(): bool
     {
         return $this->isSigned()
+            && '' !== (string) $this->secretKey
             && hash_equals($this->sign($this->RHMACFields), strtolower((string) $this->parameters[self::SHASIGN_FIELD]));
     }
 

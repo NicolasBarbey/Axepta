@@ -24,9 +24,13 @@ Add it in your main thelia composer.json file
 composer require thelia/axepta-module
 ```
 
-## Upgrade from 2.1.4
+## Upgrade from 2.1.x
+
+Before updating from 2.1.4 or older, check the HMAC key in the module configuration: it must be the one the bank gave you for your merchant ID. Versions 2.1.0 to 2.1.4 never used it, so a wrong key could go unnoticed. With a wrong key, payments are refused by the bank or are not confirmed in the shop. In production mode, an empty key and the public demonstration key are refused and the payment method is hidden.
 
 Update the package to 3.0.0: the module keeps its configuration and its data, and needs no reactivation.
+
+After updating, pay a real order of a small amount and check that it is marked as paid.
 
 The back office no longer shows the HMAC and Blowfish keys: leave the fields empty to keep them.
 

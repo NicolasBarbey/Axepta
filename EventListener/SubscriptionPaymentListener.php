@@ -55,6 +55,21 @@ class SubscriptionPaymentListener implements EventSubscriberInterface
             throw new TheliaProcessException('Failed to get schemeReferenceID for order '.$event->getOriginalOrder());
         }
 
+        $order = $event->getCurrentOrder();
+
+        if ((int) $order->getPaymentModuleId() !== (int) Axepta::getModuleId()
+            || !$order->isNotPaid()
+            || $order->getCustomerId() !== $event->getOriginalOrder()->getCustomerId()) {
+            $event->setSuccess(false);
+            $event->setErrorMessage($this->translator->trans(
+                'Order %ref must be an unpaid Axepta order of the customer of the original order.',
+                ['%ref' => $order->getRef()],
+                Axepta::DOMAIN_NAME
+            ));
+
+            return;
+        }
+
         [$paymentRequest, $data] = $this->paymentService->createPaymentData(
             $event->getCurrentOrder(),
             $schemeData

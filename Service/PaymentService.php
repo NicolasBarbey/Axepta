@@ -40,6 +40,7 @@ use Thelia\Core\HttpFoundation\Request;
 use Thelia\Core\HttpFoundation\Session\Session;
 use Thelia\Core\Translation\Translator;
 use Thelia\Domain\Order\Enum\OrderHistoryEventType;
+use Thelia\Domain\Order\Exception\OrderStatusTransitionRefusedException;
 use Thelia\Domain\Order\Service\OrderHistoryRecorder;
 use Thelia\Exception\TheliaProcessException;
 use Thelia\Log\Tlog;
@@ -201,6 +202,7 @@ class PaymentService
     {
         $paymentResponse = new AxeptaPayment(Axepta::getConfigValue(Axepta::HMAC));
         $paymentResponse->setCryptKey(Axepta::getConfigValue(Axepta::CRYPT_KEY));
+        $paymentResponse->setMerchantID(Axepta::getConfigValue(Axepta::MERCHANT_ID));
         $paymentResponse->setResponse($parameters);
 
         if ((bool) Axepta::getConfigValue(Axepta::LOG_AXCEPTA_RESPONSE, '')) {
@@ -224,9 +226,15 @@ class PaymentService
             throw new TheliaProcessException(Translator::getInstance()->trans('Failed to find order for transaction ID %id', ['%id' => $transId], Axepta::DOMAIN_NAME));
         }
 
-        $authentic = $paymentResponse->isSigned() ? $paymentResponse->isValid() : $expectedTransactionId === $transId;
+        $isDirectAnswer = !$paymentResponse->isSigned() && $expectedTransactionId === $transId;
 
-        if (!$authentic) {
+        if (!$isDirectAnswer && !Axepta::hasUsableKey()) {
+            $log->addError('Axepta answer ignored for order '.$order->getRef().': '.AxeptaPayment::UNUSABLE_KEY_MESSAGE);
+
+            return 'invalid';
+        }
+
+        if (!$isDirectAnswer && !$paymentResponse->isValid()) {
             $log->addError('Axepta answer with an invalid signature for order '.$order->getRef().', ignored.');
 
             return 'invalid';
@@ -254,7 +262,15 @@ class PaymentService
 
         $log->addInfo('Payment failed, cancelling order '.$order->getRef());
 
-        if (!$this->moveUnpaidOrder($order, (int) OrderStatusQuery::getCancelledStatus()?->getId())) {
+        try {
+            $cancelled = $this->moveUnpaidOrder($order, (int) OrderStatusQuery::getCancelledStatus()?->getId());
+        } catch (OrderStatusTransitionRefusedException $refusal) {
+            $log->addError('Order '.$order->getRef().' cannot be cancelled: '.$refusal->getMessage());
+
+            return 'unchanged';
+        }
+
+        if (!$cancelled) {
             $order->reload();
 
             return $order->isCancelled() ? 'failure' : 'unchanged';
@@ -271,7 +287,13 @@ class PaymentService
             return false;
         }
 
-        return $this->moveUnpaidOrder($order, (int) OrderStatusQuery::getCancelledStatus()?->getId());
+        try {
+            return $this->moveUnpaidOrder($order, (int) OrderStatusQuery::getCancelledStatus()?->getId());
+        } catch (OrderStatusTransitionRefusedException $refusal) {
+            Tlog::getInstance()->error('Order '.$order->getRef().' cannot be cancelled: '.$refusal->getMessage());
+
+            return false;
+        }
     }
 
     public static function failureCause(AxeptaPayment $paymentResponse): string
@@ -307,7 +329,7 @@ class PaymentService
             return 'success';
         }
 
-        if (!$order->isNotPaid()) {
+        if (!$this->isAwaitingPayment($order)) {
             $log->addError('Axepta reports a payment for order '.$order->getRef().', which is not awaiting one: left unchanged, check it with the bank.');
 
             if ($order->isCancelled()) {
@@ -326,8 +348,26 @@ class PaymentService
 
         $log->addInfo('Payment of order '.$order->getRef()." is successful, setting order status to 'paid'");
 
-        if (!$this->moveUnpaidOrder($order, (int) OrderStatusQuery::getPaidStatus()?->getId())) {
+        $statusId = (int) $order->getStatusId();
+
+        try {
+            $moved = $this->moveUnpaidOrder($order, (int) OrderStatusQuery::getPaidStatus()?->getId());
+        } catch (OrderStatusTransitionRefusedException|TheliaProcessException $refusal) {
+            $log->addError('Axepta reports a payment the shop cannot apply to order '.$order->getRef().': '.$refusal->getMessage());
+            $this->noteForTheMerchant($order, $paymentResponse);
+
+            return 'unchanged';
+        }
+
+        if (!$moved) {
             $order->reload();
+
+            if ((int) $order->getStatusId() === $statusId) {
+                $log->addError('The payment of order '.$order->getRef().' could not be applied, check it with the bank.');
+                $this->noteForTheMerchant($order, $paymentResponse);
+
+                return 'unchanged';
+            }
 
             return $this->pay($order, $paymentResponse, $log);
         }
@@ -335,6 +375,11 @@ class PaymentService
         $this->rememberScheme($order, $paymentResponse, $log);
 
         return 'success';
+    }
+
+    private function isAwaitingPayment(Order $order): bool
+    {
+        return $order->isNotPaid() || ($order->isCancelled() && null === $order->getInvoiceDate());
     }
 
     private function noteForTheMerchant(Order $order, AxeptaPayment $paymentResponse): void
@@ -358,11 +403,11 @@ class PaymentService
     private function matchesTheOrder(Order $order, AxeptaPayment $paymentResponse): bool
     {
         $currencyCode = $order->getCurrency()->getCode();
-        $amount = $paymentResponse->parameters['Amount'] ?? null;
-        $currency = $paymentResponse->parameters['Currency'] ?? null;
+        $amount = trim((string) ($paymentResponse->parameters['Amount'] ?? ''));
+        $currency = trim((string) ($paymentResponse->parameters['Currency'] ?? ''));
 
-        return (null === $amount || (string) $amount === (string) self::amountInMinorUnits($this->amountToCharge($order), $currencyCode))
-            && (null === $currency || 0 === strcasecmp((string) $currency, $currencyCode));
+        return ('' === $amount || $amount === (string) self::amountInMinorUnits($this->amountToCharge($order), $currencyCode))
+            && ('' === $currency || 0 === strcasecmp($currency, $currencyCode));
     }
 
     /** False when another request changed the status first: the core then drops the move. */
@@ -394,10 +439,10 @@ class PaymentService
         (new AxceptaScheme())
             ->setOrderId($order->getId())
             ->setSchemeReferenceId($schemeId)
-            ->setNumber($paymentResponse->parameters['PCNr'])
-            ->setExpiryDate($paymentResponse->parameters['CCExpiry'])
-            ->setBrand($paymentResponse->parameters['CCBrand'])
-            ->setName($paymentResponse->parameters['CardHolder'])
+            ->setNumber($paymentResponse->parameters['PCNr'] ?? '')
+            ->setExpiryDate($paymentResponse->parameters['CCExpiry'] ?? '')
+            ->setBrand($paymentResponse->parameters['CCBrand'] ?? '')
+            ->setName($paymentResponse->parameters['CardHolder'] ?? '')
             ->save();
 
         $log->addInfo('Saved scheme '.$schemeId.' for order '.$order->getRef());

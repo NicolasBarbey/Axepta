@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Axepta;
 
 use Axepta\Service\PaymentService;
+use Axepta\Util\Axepta as AxeptaPayment;
 use Propel\Runtime\Connection\ConnectionInterface;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
 use Symfony\Component\Finder\Finder;
@@ -88,11 +89,22 @@ class Axepta extends AbstractPaymentModule
             return false;
         }
 
+        if (!self::hasUsableKey()) {
+            Tlog::getInstance()->error('Axepta payment is not available: '.AxeptaPayment::UNUSABLE_KEY_MESSAGE);
+
+            return false;
+        }
+
         if ('TEST' === $mode && !$this->isClientAllowedInTestMode()) {
             return false;
         }
 
         return $this->checkMinMaxAmount(self::MINIMUM_AMOUNT, self::MAXIMUM_AMOUNT);
+    }
+
+    public static function hasUsableKey(): bool
+    {
+        return AxeptaPayment::isKeyUsable(self::getConfigValue(self::HMAC), 'TEST' === self::getConfigValue(self::MODE));
     }
 
     private function isClientAllowedInTestMode(): bool

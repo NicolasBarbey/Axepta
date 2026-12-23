@@ -26,4 +26,7 @@ return [
     'Leave empty to keep the stored key' => 'Laisser vide pour garder la clé enregistrée',
     'Your payment could not be confirmed. Please contact us before paying again.' => 'Votre paiement n\'a pas pu être confirmé. Contactez-nous avant de payer à nouveau.',
     'Axepta configuration' => 'Configuration d\'Axepta',
+    'Your payment is being processed by the bank. Please do not pay again.' => 'Votre paiement est en cours de traitement par la banque. Ne payez pas une seconde fois.',
+    'This order no longer awaits a payment. Please contact us.' => 'Cette commande n\'attend plus de paiement. Contactez-nous.',
+    'Order %ref must be an unpaid Axepta order of the customer of the original order.' => 'La commande %ref doit être une commande Axepta impayée du client de la commande d\'origine.',
 ];

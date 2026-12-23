@@ -163,6 +163,7 @@ class ConfigurationForm extends BaseForm
             'constraints' => $stored ? [] : [new NotBlank()],
             'required' => !$stored,
             'label' => $this->trans($label),
+            'attr' => ['autocomplete' => 'new-password'],
             'label_attr' => [
                 'help' => $stored ? $this->trans('Leave empty to keep the stored key') : null,
             ],

@@ -189,4 +189,30 @@ final class AxeptaGatewayTest extends TestCase
 
         return $answer;
     }
+
+    public function testTheSamplesOfTheBankDocumentationAreValid(): void
+    {
+        $samples = [
+            ['AUTHORIZED', '00000000', 'F1DE7608013C1E3FD3CC9964A049E26703137C0A6F29448545C700B4695EABE5'],
+            ['FAILED', '22720040', '1D9A8AAA306316359B8192070237670950DB77073F9F34ED7EB483D9B59DE1DD'],
+        ];
+
+        foreach ($samples as [$status, $code, $mac]) {
+            $answer = new AxeptaPayment('mySecret');
+            $answer->setResponse([
+                'PayID' => '7bbb448155234d8cbee323778952ce28', 'TransID' => 'TID-12033175321270170232',
+                'mid' => 'YourMerchantID', 'Status' => $status, 'Code' => $code, 'MAC' => $mac,
+            ]);
+
+            self::assertTrue($answer->isValid());
+        }
+    }
+
+    public function testAZeroFieldIsPartOfTheSignature(): void
+    {
+        $answer = new AxeptaPayment('mySecret');
+        $answer->setResponse(['TransID' => 'a', 'Status' => 'OK', 'Code' => '0', 'MAC' => hash_hmac('sha256', '*a**OK*0', 'mySecret')]);
+
+        self::assertTrue($answer->isValid());
+    }
 }
