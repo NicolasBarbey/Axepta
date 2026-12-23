@@ -164,6 +164,8 @@ class ConfigurationForm extends BaseForm
             'required' => !$stored,
             'label' => $this->trans($label),
             'attr' => ['autocomplete' => 'new-password'],
+            // PasswordType keeps the spaces pasted around a key, which then signs nothing the bank accepts.
+            'trim' => true,
             'label_attr' => [
                 'help' => $stored ? $this->trans('Leave empty to keep the stored key') : null,
             ],
